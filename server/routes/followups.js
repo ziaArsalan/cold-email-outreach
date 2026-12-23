@@ -419,6 +419,7 @@ const parseScope = (b) => {
     type,
     taskId: scope.taskId || null,
     memberIds: Array.isArray(scope.memberIds) ? scope.memberIds : [],
+    groupId: scope.groupId || null,
   }
 }
 

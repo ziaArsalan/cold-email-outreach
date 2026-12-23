@@ -68,6 +68,18 @@ const resolveRecipients = async ({ scope = {}, now, force }) => {
     scope.type === 'members' && Array.isArray(scope.memberIds) ? scope.memberIds : []
   let groups = await followupService.pendingByMember(memberIds, now)
 
+  // Filter by group when scope carries a groupId.
+  if (scope.groupId) {
+    if (scope.groupId === 'ungrouped') {
+      groups = groups.filter((g) => !g.member.groupId)
+    } else {
+      groups = groups.filter((g) => {
+        const gid = g.member.groupId
+        return gid && (String(gid._id || gid) === String(scope.groupId))
+      })
+    }
+  }
+
   if (scope.type === 'task' && scope.taskId) {
     groups = groups
       .map((g) => ({

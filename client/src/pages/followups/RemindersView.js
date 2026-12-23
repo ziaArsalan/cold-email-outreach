@@ -3,7 +3,7 @@ import axios, { API } from '../../api'
 
 export default function RemindersView() {
   const [tasks, setTasks] = useState([])
-  const [scope, setScope] = useState({ type: 'all', taskId: '' })
+  const [scope, setScope] = useState({ type: 'all', taskId: '', groupId: '' })
   const [force, setForce] = useState(false)
   const [preview, setPreview] = useState(null)
   const [previewBusy, setPreviewBusy] = useState(false)
@@ -15,6 +15,7 @@ export default function RemindersView() {
   const [timezone, setTimezone] = useState('')
   const [settingsBusy, setSettingsBusy] = useState(false)
   const [settingsMsg, setSettingsMsg] = useState('')
+  const [groups, setGroups] = useState([])
   const [waAccounts, setWaAccounts] = useState([])
   const [waModal, setWaModal] = useState(null)
   const [waBusy, setWaBusy] = useState(false)
@@ -35,6 +36,12 @@ export default function RemindersView() {
       setTimezone(data.timezone || '')
     }
   }, [])
+  const fetchGroups = useCallback(async () => {
+    try {
+      const { data } = await axios.get(`${API}/followups/groups`)
+      if (data.success) setGroups(data.groups)
+    } catch {}
+  }, [])
   const fetchWaAccounts = useCallback(async () => {
     try {
       const { data } = await axios.get(`${API}/followups/whatsapp-accounts`)
@@ -46,11 +53,15 @@ export default function RemindersView() {
     fetchTasks()
     fetchLog()
     fetchSettings()
+    fetchGroups()
     fetchWaAccounts()
-  }, [fetchTasks, fetchLog, fetchSettings, fetchWaAccounts])
+  }, [fetchTasks, fetchLog, fetchSettings, fetchGroups, fetchWaAccounts])
 
-  const buildScope = () =>
-    scope.type === 'task' && scope.taskId ? { type: 'task', taskId: scope.taskId } : { type: 'all' }
+  const buildScope = () => {
+    const s = scope.type === 'task' && scope.taskId ? { type: 'task', taskId: scope.taskId } : { type: 'all' }
+    if (scope.groupId) s.groupId = scope.groupId
+    return s
+  }
 
   const runPreview = async () => {
     setPreviewBusy(true)
@@ -125,6 +136,13 @@ export default function RemindersView() {
               ))}
             </select>
           )}
+          <select value={scope.groupId} onChange={(e) => setScope((s) => ({ ...s, groupId: e.target.value }))}>
+            <option value=''>All groups</option>
+            <option value='ungrouped'>Ungrouped</option>
+            {groups.map((g) => (
+              <option key={g._id} value={g._id}>{g.name}</option>
+            ))}
+          </select>
           <label style={{ fontWeight: 400, fontSize: 13 }}>
             <input type='checkbox' checked={force} onChange={(e) => setForce(e.target.checked)} /> Ignore throttle
           </label>
