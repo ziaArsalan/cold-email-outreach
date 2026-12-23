@@ -271,7 +271,7 @@ const pendingByMember = async (memberIds, now = new Date()) => {
 
   const memberFilter = { isActive: true }
   if (memberIds && memberIds.length) memberFilter._id = { $in: memberIds }
-  const members = await Member.find(memberFilter).lean()
+  const members = await Member.find(memberFilter).populate('groupId', 'name color whatsappAccountId').lean()
   const mIds = members.map((m) => m._id)
   if (!mIds.length) return []
 

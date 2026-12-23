@@ -7,7 +7,7 @@ const mongoose = require('mongoose')
 const { parse } = require('csv-parse/sync')
 const router = express.Router()
 
-const { MemberGroup, Member, Task, TaskAssignment } = require('../models')
+const { MemberGroup, WhatsappAccount, Member, Task, TaskAssignment } = require('../models')
 const followupService = require('../services/followupService')
 const reminderService = require('../services/reminderService')
 const settingsService = require('../services/followupSettingsService')
@@ -533,7 +533,7 @@ router.put('/settings', async (req, res) => {
 router.get('/groups', async (req, res) => {
   if (!dbReady()) return needDb(res)
   try {
-    const groups = await MemberGroup.find().sort({ name: 1 }).lean()
+    const groups = await MemberGroup.find().populate('whatsappAccountId', 'label displayPhone').sort({ name: 1 }).lean()
     const counts = await Member.aggregate([
       { $match: { isActive: true } },
       { $group: { _id: '$groupId', count: { $sum: 1 } } },
@@ -564,6 +564,7 @@ router.post('/groups', async (req, res) => {
       name: String(b.name).trim(),
       description: b.description || '',
       color: b.color || '#60a5fa',
+      whatsappAccountId: b.whatsappAccountId || null,
     })
     res.status(201).json({ success: true, group })
   } catch (err) {
@@ -583,6 +584,7 @@ router.put('/groups/:id', async (req, res) => {
     }
     if (b.description !== undefined) updates.description = b.description
     if (b.color !== undefined) updates.color = b.color
+    if (b.whatsappAccountId !== undefined) updates.whatsappAccountId = b.whatsappAccountId || null
     const group = await MemberGroup.findByIdAndUpdate(req.params.id, updates, { new: true, runValidators: true })
     if (!group) return notFound(res, 'Group')
     res.json({ success: true, group })
@@ -620,6 +622,81 @@ router.post('/groups/assign', async (req, res) => {
     )
     res.json({ success: true, modified: r.modifiedCount || 0 })
   } catch (err) {
+    res.status(500).json({ success: false, error: err.message })
+  }
+})
+
+// ── WhatsApp Accounts ──────────────────────────────────────────────────────
+
+router.get('/whatsapp-accounts', async (req, res) => {
+  if (!dbReady()) return needDb(res)
+  try {
+    const accounts = await WhatsappAccount.find().sort({ isActive: -1, label: 1 }).lean()
+    res.json({ success: true, accounts })
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message })
+  }
+})
+
+router.post('/whatsapp-accounts', async (req, res) => {
+  if (!dbReady()) return needDb(res)
+  try {
+    const b = req.body || {}
+    if (!b.label || !String(b.label).trim())
+      return res.status(400).json({ success: false, error: 'label is required' })
+    if (!b.phoneNumberId || !String(b.phoneNumberId).trim())
+      return res.status(400).json({ success: false, error: 'phoneNumberId is required' })
+    if (!b.token || !String(b.token).trim())
+      return res.status(400).json({ success: false, error: 'token is required' })
+    if (!b.templateName || !String(b.templateName).trim())
+      return res.status(400).json({ success: false, error: 'templateName is required' })
+    const account = await WhatsappAccount.create({
+      label: String(b.label).trim(),
+      phoneNumberId: String(b.phoneNumberId).trim(),
+      displayPhone: b.displayPhone || '',
+      token: String(b.token).trim(),
+      templateName: String(b.templateName).trim(),
+      templateLang: b.templateLang || 'en',
+      graphVersion: b.graphVersion || 'v21.0',
+    })
+    res.status(201).json({ success: true, account: WhatsappAccount.sanitize(account) })
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message })
+  }
+})
+
+router.put('/whatsapp-accounts/:id', async (req, res) => {
+  if (!dbReady()) return needDb(res)
+  try {
+    const b = req.body || {}
+    const updates = {}
+    if (b.label !== undefined) updates.label = String(b.label).trim()
+    if (b.phoneNumberId !== undefined) updates.phoneNumberId = String(b.phoneNumberId).trim()
+    if (b.displayPhone !== undefined) updates.displayPhone = b.displayPhone
+    if (b.token !== undefined && String(b.token).trim()) updates.token = String(b.token).trim()
+    if (b.templateName !== undefined) updates.templateName = String(b.templateName).trim()
+    if (b.templateLang !== undefined) updates.templateLang = b.templateLang
+    if (b.graphVersion !== undefined) updates.graphVersion = b.graphVersion
+    if (b.isActive !== undefined) updates.isActive = !!b.isActive
+    const account = await WhatsappAccount.findByIdAndUpdate(req.params.id, updates, { new: true, runValidators: true })
+    if (!account) return notFound(res, 'WhatsApp account')
+    res.json({ success: true, account: WhatsappAccount.sanitize(account) })
+  } catch (err) {
+    if (isCast(err)) return notFound(res, 'WhatsApp account')
+    res.status(400).json({ success: false, error: err.message })
+  }
+})
+
+router.delete('/whatsapp-accounts/:id', async (req, res) => {
+  if (!dbReady()) return needDb(res)
+  try {
+    const account = await WhatsappAccount.findByIdAndDelete(req.params.id)
+    if (!account) return notFound(res, 'WhatsApp account')
+    // Unlink from any groups that referenced this account.
+    await MemberGroup.updateMany({ whatsappAccountId: account._id }, { whatsappAccountId: null })
+    res.json({ success: true })
+  } catch (err) {
+    if (isCast(err)) return notFound(res, 'WhatsApp account')
     res.status(500).json({ success: false, error: err.message })
   }
 })

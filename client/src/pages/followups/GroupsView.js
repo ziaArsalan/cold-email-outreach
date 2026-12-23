@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import axios, { API } from '../../api'
 
-const EMPTY = { name: '', description: '', color: '#60a5fa' }
+const EMPTY = { name: '', description: '', color: '#60a5fa', whatsappAccountId: '' }
 
 export default function GroupsView() {
   const [groups, setGroups] = useState([])
@@ -10,15 +10,20 @@ export default function GroupsView() {
   const [modal, setModal] = useState(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [waAccounts, setWaAccounts] = useState([])
 
   const fetch = useCallback(async () => {
     setLoading(true)
     try {
-      const { data } = await axios.get(`${API}/followups/groups`)
-      if (data.success) {
-        setGroups(data.groups)
-        setUngroupedCount(data.ungroupedCount || 0)
+      const [gRes, waRes] = await Promise.all([
+        axios.get(`${API}/followups/groups`),
+        axios.get(`${API}/followups/whatsapp-accounts`),
+      ])
+      if (gRes.data.success) {
+        setGroups(gRes.data.groups)
+        setUngroupedCount(gRes.data.ungroupedCount || 0)
       }
+      if (waRes.data.success) setWaAccounts(waRes.data.accounts.filter((a) => a.isActive))
     } finally {
       setLoading(false)
     }
@@ -29,7 +34,7 @@ export default function GroupsView() {
   const openAdd = () => { setErr(''); setModal({ id: null, form: { ...EMPTY } }) }
   const openEdit = (g) => {
     setErr('')
-    setModal({ id: g._id, form: { name: g.name, description: g.description || '', color: g.color || '#60a5fa' } })
+    setModal({ id: g._id, form: { name: g.name, description: g.description || '', color: g.color || '#60a5fa', whatsappAccountId: g.whatsappAccountId ? (g.whatsappAccountId._id || g.whatsappAccountId) : '' } })
   }
 
   const save = async () => {
@@ -73,6 +78,7 @@ export default function GroupsView() {
                 <th style={{ width: 32 }}></th>
                 <th>Name</th>
                 <th>Description</th>
+                <th>WhatsApp</th>
                 <th>Members</th>
                 <th style={{ width: 160 }}></th>
               </tr>
@@ -85,6 +91,9 @@ export default function GroupsView() {
                   </td>
                   <td><strong>{g.name}</strong></td>
                   <td style={{ color: 'var(--muted)', fontSize: 13 }}>{g.description || '—'}</td>
+                  <td style={{ fontSize: 12, color: 'var(--muted)' }}>
+                    {g.whatsappAccountId ? (g.whatsappAccountId.label || '—') : <span style={{ opacity: 0.5 }}>default</span>}
+                  </td>
                   <td>{g.memberCount}</td>
                   <td>
                     <button className='btn-ghost' style={{ padding: '2px 8px' }} onClick={() => openEdit(g)}>Edit</button>
@@ -96,6 +105,7 @@ export default function GroupsView() {
                 <td><span style={{ display: 'inline-block', width: 14, height: 14, borderRadius: 3, background: 'rgba(148,163,184,0.3)' }} /></td>
                 <td>Ungrouped</td>
                 <td style={{ color: 'var(--muted)', fontSize: 13 }}>Members not assigned to any group</td>
+                <td></td>
                 <td>{ungroupedCount}</td>
                 <td></td>
               </tr>
@@ -118,9 +128,20 @@ export default function GroupsView() {
               <label>Description</label>
               <input value={modal.form.description} onChange={(e) => setModal((s) => ({ ...s, form: { ...s.form, description: e.target.value } }))} />
             </div>
-            <div className='control-group' style={{ maxWidth: 120 }}>
-              <label>Color</label>
-              <input type='color' value={modal.form.color} onChange={(e) => setModal((s) => ({ ...s, form: { ...s.form, color: e.target.value } }))} />
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <div className='control-group' style={{ maxWidth: 120 }}>
+                <label>Color</label>
+                <input type='color' value={modal.form.color} onChange={(e) => setModal((s) => ({ ...s, form: { ...s.form, color: e.target.value } }))} />
+              </div>
+              <div className='control-group' style={{ flex: 1, minWidth: 180 }}>
+                <label>WhatsApp account (Meta API)</label>
+                <select value={modal.form.whatsappAccountId} onChange={(e) => setModal((s) => ({ ...s, form: { ...s.form, whatsappAccountId: e.target.value } }))}>
+                  <option value=''>Default (env / fallback)</option>
+                  {waAccounts.map((a) => (
+                    <option key={a._id} value={a._id}>{a.label}{a.displayPhone ? ` (${a.displayPhone})` : ''}</option>
+                  ))}
+                </select>
+              </div>
             </div>
             <button className='btn-start' disabled={busy} onClick={save}>
               {busy ? 'Saving…' : 'Save'}

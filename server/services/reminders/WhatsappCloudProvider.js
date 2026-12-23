@@ -12,14 +12,26 @@ const config = require('../../config')
 // Your approved template body must therefore read something like:
 //   "Hi {{1}}, quick reminder. Still pending: {{2}}. Reply DONE once completed."
 class WhatsappCloudProvider {
-  constructor() {
+  // opts: optional override credentials from a WhatsappAccount doc. When absent,
+  // falls back to env-based config (the original single-account behavior).
+  constructor(opts) {
     this.name = 'whatsapp_cloud'
-    const c = config.followups.whatsappCloud
-    this.token = c.token
-    this.phoneNumberId = c.phoneNumberId
-    this.templateName = c.templateName
-    this.templateLang = c.templateLang
-    this.graphVersion = c.graphVersion
+    if (opts && opts.token) {
+      this.token = opts.token
+      this.phoneNumberId = opts.phoneNumberId
+      this.templateName = opts.templateName
+      this.templateLang = opts.templateLang || 'en'
+      this.graphVersion = opts.graphVersion || 'v21.0'
+      this.accountLabel = opts.label || null
+    } else {
+      const c = config.followups.whatsappCloud
+      this.token = c.token
+      this.phoneNumberId = c.phoneNumberId
+      this.templateName = c.templateName
+      this.templateLang = c.templateLang
+      this.graphVersion = c.graphVersion
+      this.accountLabel = null
+    }
   }
 
   async send(member, message) {

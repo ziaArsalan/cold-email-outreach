@@ -20,13 +20,14 @@ const WhatsappCloudProvider = require('./WhatsappCloudProvider')
 
 // Resolve a ReminderChannel by provider name. Kept generic so SMS / email /
 // GoHighLevel can be added later without touching reminderService.
-const channelFor = (providerName) => {
+// accountOpts: optional WhatsappAccount credentials for whatsapp_cloud.
+const channelFor = (providerName, accountOpts) => {
   switch (providerName) {
     case 'wa_link':
     case undefined:
       return new WaLinkProvider()
     case 'whatsapp_cloud':
-      return new WhatsappCloudProvider()
+      return new WhatsappCloudProvider(accountOpts || undefined)
     default:
       throw new Error(`Reminder provider '${providerName}' not implemented`)
   }

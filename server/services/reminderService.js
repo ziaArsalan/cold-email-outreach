@@ -4,7 +4,7 @@
 // ReminderLog per message. Provider-agnostic — the channel abstraction
 // (services/reminders) hides wa_link vs whatsapp_cloud.
 
-const { Task, TaskAssignment, ReminderLog } = require('../models')
+const { Task, TaskAssignment, ReminderLog, WhatsappAccount } = require('../models')
 const followupService = require('./followupService')
 const settings = require('./followupSettingsService')
 const { periodLabel } = require('./periodService')
@@ -91,6 +91,20 @@ const resolveRecipients = async ({ scope = {}, now, force }) => {
   return { kept, throttled }
 }
 
+// Load all active WhatsApp accounts keyed by id (for per-group routing).
+const loadWaAccounts = async () => {
+  const accts = await WhatsappAccount.find({ isActive: true }).select('+token').lean()
+  return new Map(accts.map((a) => [String(a._id), a]))
+}
+
+// Resolve the WhatsApp account for a member based on their group assignment.
+// Returns the account doc (with token) or null (use env fallback).
+const resolveWaAccount = (member, waAccounts) => {
+  const group = member.groupId
+  if (!group || !group.whatsappAccountId) return null
+  return waAccounts.get(String(group.whatsappAccountId)) || null
+}
+
 // Load custom per-task reminder templates once (for the sole-pending-task case).
 const loadTaskTemplates = async () => {
   const tasks = await Task.find({ isActive: true, reminderTemplate: { $nin: [null, ''] } })
@@ -128,9 +142,9 @@ const preview = async ({ scope, force } = {}) => {
 const send = async ({ scope, force, triggeredBy } = {}) => {
   const now = new Date()
   const s = settings.get()
-  const channel = channelFor(s.provider)
   const { kept, throttled } = await resolveRecipients({ scope, now, force })
   const taskTemplates = await loadTaskTemplates()
+  const waAccounts = s.provider === 'whatsapp_cloud' ? await loadWaAccounts() : new Map()
 
   const scopedTaskId = scope && scope.type === 'task' ? scope.taskId : null
 
@@ -139,6 +153,9 @@ const send = async ({ scope, force, triggeredBy } = {}) => {
   for (const g of kept) {
     const message = buildMessage(g.member, g.pending, taskTemplates, scopedTaskId)
     const assignmentIds = g.pending.map((p) => p.assignmentId)
+    // For whatsapp_cloud, pick per-member account based on group assignment.
+    const acct = s.provider === 'whatsapp_cloud' ? resolveWaAccount(g.member, waAccounts) : null
+    const channel = channelFor(s.provider, acct || undefined)
     let result
     try {
       result = await channel.send(g.member, message)

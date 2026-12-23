@@ -17,6 +17,7 @@ const ProfileVariant = require('./ProfileVariant')
 const BidAuditLog = require('./BidAuditLog')
 // ── Follow-ups module (member task tracking + WhatsApp reminders) ──
 const MemberGroup = require('./MemberGroup')
+const WhatsappAccount = require('./WhatsappAccount')
 const Member = require('./Member')
 const Task = require('./Task')
 const TaskAssignment = require('./TaskAssignment')
@@ -41,6 +42,7 @@ module.exports = {
   ProfileVariant,
   BidAuditLog,
   MemberGroup,
+  WhatsappAccount,
   Member,
   Task,
   TaskAssignment,
