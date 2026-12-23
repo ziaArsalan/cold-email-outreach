@@ -6,7 +6,7 @@ set -e
 
 HOST=root@146.190.112.221
 KEY=~/.ssh/all.servers
-PM2_NAME=cold-email
+PM2_NAME=email
 
 # Refuse to deploy local work that isn't on origin/main.
 git fetch -q origin main
