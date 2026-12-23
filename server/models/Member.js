@@ -13,6 +13,11 @@ const memberSchema = new mongoose.Schema(
     // Optional external id (e.g. a gym/registration number). Unique ONLY when
     // present — a sparse index so many members can omit it.
     registrationId: { type: String, trim: true, default: null },
+    email: { type: String, trim: true },
+    companyName: { type: String, trim: true },
+    location: { type: String, trim: true },
+    website: { type: String, trim: true },
+    groupId: { type: mongoose.Schema.Types.ObjectId, ref: 'MemberGroup', default: null },
     notes: { type: String, trim: true },
     isActive: { type: Boolean, default: true },
   },
@@ -29,5 +34,6 @@ memberSchema.index(
   { unique: true, partialFilterExpression: { registrationId: { $type: 'string' } } },
 )
 memberSchema.index({ isActive: 1, name: 1 })
+memberSchema.index({ groupId: 1, isActive: 1 })
 
 module.exports = mongoose.model('Member', memberSchema)

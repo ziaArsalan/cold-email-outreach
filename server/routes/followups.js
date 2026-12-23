@@ -7,7 +7,7 @@ const mongoose = require('mongoose')
 const { parse } = require('csv-parse/sync')
 const router = express.Router()
 
-const { Member, Task, TaskAssignment } = require('../models')
+const { MemberGroup, Member, Task, TaskAssignment } = require('../models')
 const followupService = require('../services/followupService')
 const reminderService = require('../services/reminderService')
 const settingsService = require('../services/followupSettingsService')
@@ -56,7 +56,7 @@ router.get('/members', async (req, res) => {
       const rx = new RegExp(String(req.query.q).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')
       filter.$or = [{ name: rx }, { phone: rx }, { registrationId: rx }]
     }
-    const members = await Member.find(filter).sort({ isActive: -1, name: 1 }).lean()
+    const members = await Member.find(filter).populate('groupId', 'name color').sort({ isActive: -1, name: 1 }).lean()
     res.json({ success: true, members })
   } catch (err) {
     res.status(500).json({ success: false, error: err.message })
@@ -81,6 +81,11 @@ router.post('/members', async (req, res) => {
       name: String(b.name).trim(),
       phone: normalized,
       registrationId: regId,
+      email: b.email || undefined,
+      companyName: b.companyName || undefined,
+      location: b.location || undefined,
+      website: b.website || undefined,
+      groupId: b.groupId || null,
       notes: b.notes,
       isActive: b.isActive !== false,
     })
@@ -123,6 +128,11 @@ router.put('/members/:id', async (req, res) => {
         return res.status(400).json({ success: false, error: 'that registration ID is already in use' })
       updates.registrationId = regId
     }
+    if (b.email !== undefined) updates.email = b.email || ''
+    if (b.companyName !== undefined) updates.companyName = b.companyName || ''
+    if (b.location !== undefined) updates.location = b.location || ''
+    if (b.website !== undefined) updates.website = b.website || ''
+    if (b.groupId !== undefined) updates.groupId = b.groupId || null
     if (b.notes !== undefined) updates.notes = b.notes
     if (b.isActive !== undefined) updates.isActive = !!b.isActive
     const member = await Member.findByIdAndUpdate(req.params.id, updates, { new: true, runValidators: true })
@@ -223,7 +233,16 @@ router.post('/members/import', async (req, res) => {
         return
       }
       seen.add(normalized)
-      toInsert.push({ name: String(name).trim(), phone: normalized, registrationId: regId })
+      const doc = { name: String(name).trim(), phone: normalized, registrationId: regId }
+      const emailVal = raw[h.email]
+      if (emailVal) doc.email = String(emailVal).trim()
+      const companyVal = raw[h.companyname] || raw[h.company]
+      if (companyVal) doc.companyName = String(companyVal).trim()
+      const locationVal = raw[h.location]
+      if (locationVal) doc.location = String(locationVal).trim()
+      const websiteVal = raw[h.website]
+      if (websiteVal) doc.website = String(websiteVal).trim()
+      toInsert.push(doc)
     })
 
     if (toInsert.length) {
@@ -352,6 +371,7 @@ router.get('/board', async (req, res) => {
       taskId: req.query.task || null,
       status: req.query.status || null, // 'pending' | 'done'
       q: req.query.q || null,
+      groupId: req.query.group || null,
     })
     res.json({ success: true, ...board })
   } catch (err) {
@@ -503,6 +523,102 @@ router.put('/settings', async (req, res) => {
       require('../workers/followupScheduler').reschedule().catch(() => {})
     }
     res.json({ success: true, settings: s })
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message })
+  }
+})
+
+// ── Groups ─────────────────────────────────────────────────────────────────
+
+router.get('/groups', async (req, res) => {
+  if (!dbReady()) return needDb(res)
+  try {
+    const groups = await MemberGroup.find().sort({ name: 1 }).lean()
+    const counts = await Member.aggregate([
+      { $match: { isActive: true } },
+      { $group: { _id: '$groupId', count: { $sum: 1 } } },
+    ])
+    const countMap = new Map()
+    let ungrouped = 0
+    for (const c of counts) {
+      if (c._id == null) ungrouped = c.count
+      else countMap.set(String(c._id), c.count)
+    }
+    const result = groups.map((g) => ({
+      ...g,
+      memberCount: countMap.get(String(g._id)) || 0,
+    }))
+    res.json({ success: true, groups: result, ungroupedCount: ungrouped })
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message })
+  }
+})
+
+router.post('/groups', async (req, res) => {
+  if (!dbReady()) return needDb(res)
+  try {
+    const b = req.body || {}
+    if (!b.name || !String(b.name).trim())
+      return res.status(400).json({ success: false, error: 'name is required' })
+    const group = await MemberGroup.create({
+      name: String(b.name).trim(),
+      description: b.description || '',
+      color: b.color || '#60a5fa',
+    })
+    res.status(201).json({ success: true, group })
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message })
+  }
+})
+
+router.put('/groups/:id', async (req, res) => {
+  if (!dbReady()) return needDb(res)
+  try {
+    const b = req.body || {}
+    const updates = {}
+    if (b.name !== undefined) {
+      if (!String(b.name).trim())
+        return res.status(400).json({ success: false, error: 'name must not be empty' })
+      updates.name = String(b.name).trim()
+    }
+    if (b.description !== undefined) updates.description = b.description
+    if (b.color !== undefined) updates.color = b.color
+    const group = await MemberGroup.findByIdAndUpdate(req.params.id, updates, { new: true, runValidators: true })
+    if (!group) return notFound(res, 'Group')
+    res.json({ success: true, group })
+  } catch (err) {
+    if (isCast(err)) return notFound(res, 'Group')
+    res.status(400).json({ success: false, error: err.message })
+  }
+})
+
+router.delete('/groups/:id', async (req, res) => {
+  if (!dbReady()) return needDb(res)
+  try {
+    const group = await MemberGroup.findByIdAndDelete(req.params.id)
+    if (!group) return notFound(res, 'Group')
+    await Member.updateMany({ groupId: group._id }, { groupId: null })
+    res.json({ success: true })
+  } catch (err) {
+    if (isCast(err)) return notFound(res, 'Group')
+    res.status(500).json({ success: false, error: err.message })
+  }
+})
+
+// Bulk assign members to a group: { memberIds: [], groupId: 'id' | null }.
+router.post('/groups/assign', async (req, res) => {
+  if (!dbReady()) return needDb(res)
+  try {
+    const { memberIds, groupId } = req.body || {}
+    if (!Array.isArray(memberIds) || !memberIds.length)
+      return res.status(400).json({ success: false, error: 'memberIds is required' })
+    if (groupId && !await MemberGroup.exists({ _id: groupId }))
+      return res.status(400).json({ success: false, error: 'group not found' })
+    const r = await Member.updateMany(
+      { _id: { $in: memberIds } },
+      { groupId: groupId || null },
+    )
+    res.json({ success: true, modified: r.modifiedCount || 0 })
   } catch (err) {
     res.status(500).json({ success: false, error: err.message })
   }

@@ -44,7 +44,14 @@ const buildMessage = (member, pending, taskTemplateById, scopedTaskId) => {
   const text = tpl
     .replace(/\{\{\s*name\s*\}\}/gi, member.name || '')
     .replace(/\{\{\s*period_label\s*\}\}/gi, label)
-    .replace(/\{\{\s*tasks\s*\}\}/gi, tasksText)
+    .replace(/\{\{\s*tasks?\s*\}\}/gi, tasksText)
+    .replace(/\{\{\s*email\s*\}\}/gi, member.email || '')
+    .replace(/\{\{\s*company_?name?\s*\}\}/gi, member.companyName || '')
+    .replace(/\{\{\s*company\s*\}\}/gi, member.companyName || '')
+    .replace(/\{\{\s*location\s*\}\}/gi, member.location || '')
+    .replace(/\{\{\s*website\s*\}\}/gi, member.website || '')
+    .replace(/\{\{\s*phone\s*\}\}/gi, member.phone || '')
+    .replace(/\{\{\s*reg_?id\s*\}\}/gi, member.registrationId || '')
   return { text, params: { name: member.name || '', periodLabel: label, tasksText } }
 }
 

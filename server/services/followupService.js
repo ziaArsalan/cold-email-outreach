@@ -122,11 +122,14 @@ const getBoard = async (opts = {}) => {
   )
 
   const memberFilter = { isActive: true }
+  if (opts.groupId) {
+    memberFilter.groupId = opts.groupId === 'ungrouped' ? null : opts.groupId
+  }
   if (opts.q && String(opts.q).trim()) {
     const rx = new RegExp(escapeRx(String(opts.q).trim()), 'i')
-    memberFilter.$or = [{ name: rx }, { phone: rx }, { registrationId: rx }]
+    memberFilter.$or = [{ name: rx }, { phone: rx }, { registrationId: rx }, { email: rx }, { companyName: rx }]
   }
-  const members = await Member.find(memberFilter).sort({ name: 1 }).lean()
+  const members = await Member.find(memberFilter).populate('groupId', 'name color').sort({ name: 1 }).lean()
   const memberIds = members.map((m) => m._id)
 
   const or = tasks.map((t) => ({
@@ -180,6 +183,11 @@ const getBoard = async (opts = {}) => {
       name: m.name,
       phone: m.phone,
       registrationId: m.registrationId || null,
+      email: m.email || null,
+      companyName: m.companyName || null,
+      location: m.location || null,
+      website: m.website || null,
+      group: m.groupId ? { _id: String(m.groupId._id), name: m.groupId.name, color: m.groupId.color } : null,
       tags,
       pendingCount,
     }

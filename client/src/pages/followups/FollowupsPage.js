@@ -3,10 +3,12 @@ import { useApp } from '../../context/AppContext'
 import MembersView from './MembersView'
 import TasksView from './TasksView'
 import RemindersView from './RemindersView'
+import GroupsView from './GroupsView'
 
 const TABS = [
   ['members', 'Members'],
   ['tasks', 'Tasks'],
+  ['groups', 'Groups'],
   ['reminders', 'Reminders'],
 ]
 
@@ -53,6 +55,7 @@ export default function FollowupsPage() {
 
       {active === 'members' && <MembersView />}
       {active === 'tasks' && <TasksView />}
+      {active === 'groups' && <GroupsView />}
       {active === 'reminders' && <RemindersView />}
     </div>
   )

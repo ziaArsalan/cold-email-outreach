@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import axios, { API } from '../../api'
 
-const EMPTY_MEMBER = { name: '', phone: '', registrationId: '', notes: '', isActive: true }
+const EMPTY_MEMBER = { name: '', phone: '', registrationId: '', email: '', companyName: '', location: '', website: '', groupId: '', notes: '', isActive: true }
 
 // A single clickable task tag. Pending = colored; done = grey + ✓ + strikethrough;
 // skipped = dashed. Click toggles pending↔done; Shift+click marks skipped.
@@ -59,6 +59,8 @@ export default function MembersView() {
   const [importSummary, setImportSummary] = useState(null)
   const [bulkTask, setBulkTask] = useState('')
   const [bulkBusy, setBulkBusy] = useState(false)
+  const [groups, setGroups] = useState([])
+  const [bulkGroup, setBulkGroup] = useState('')
 
   const fetchBoard = useCallback(async () => {
     setLoading(true)
@@ -67,8 +69,13 @@ export default function MembersView() {
       if (filters.task) params.task = filters.task
       if (filters.status) params.status = filters.status
       if (filters.q) params.q = filters.q
-      const { data } = await axios.get(`${API}/followups/board`, { params })
-      if (data.success) setBoard({ members: data.members, summary: data.summary, tasks: data.tasks })
+      if (filters.group) params.group = filters.group
+      const [boardRes, groupsRes] = await Promise.all([
+        axios.get(`${API}/followups/board`, { params }),
+        axios.get(`${API}/followups/groups`),
+      ])
+      if (boardRes.data.success) setBoard({ members: boardRes.data.members, summary: boardRes.data.summary, tasks: boardRes.data.tasks })
+      if (groupsRes.data.success) setGroups(groupsRes.data.groups)
     } catch (e) {
       // leave previous board
     } finally {
@@ -111,7 +118,18 @@ export default function MembersView() {
     setMemberErr('')
     setMemberModal({
       id: m._id,
-      form: { name: m.name, phone: m.phone, registrationId: m.registrationId || '', notes: '', isActive: true },
+      form: {
+        name: m.name,
+        phone: m.phone,
+        registrationId: m.registrationId || '',
+        email: m.email || '',
+        companyName: m.companyName || '',
+        location: m.location || '',
+        website: m.website || '',
+        groupId: m.group ? m.group._id : '',
+        notes: '',
+        isActive: true,
+      },
     })
   }
   const saveMember = async () => {
@@ -251,6 +269,13 @@ export default function MembersView() {
           <option value='pending'>Has pending</option>
           <option value='done'>All done</option>
         </select>
+        <select value={filters.group || ''} onChange={(e) => setFilters((f) => ({ ...f, group: e.target.value }))}>
+          <option value=''>All groups</option>
+          <option value='ungrouped'>Ungrouped</option>
+          {groups.map((g) => (
+            <option key={g._id} value={g._id}>{g.name}</option>
+          ))}
+        </select>
         <form
           onSubmit={(e) => {
             e.preventDefault()
@@ -301,6 +326,27 @@ export default function MembersView() {
             </select>
             <button className='btn-ghost' disabled={bulkBusy || !bulkTask} onClick={bulkCompleteTask}>Apply</button>
           </span>
+          <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+            <select value={bulkGroup} onChange={(e) => setBulkGroup(e.target.value)}>
+              <option value=''>Assign to group…</option>
+              <option value='__none'>Ungrouped</option>
+              {groups.map((g) => (
+                <option key={g._id} value={g._id}>{g.name}</option>
+              ))}
+            </select>
+            <button className='btn-ghost' disabled={bulkBusy || !bulkGroup} onClick={async () => {
+              setBulkBusy(true)
+              try {
+                await axios.post(`${API}/followups/groups/assign`, {
+                  memberIds: selectedIds,
+                  groupId: bulkGroup === '__none' ? null : bulkGroup,
+                })
+                setSelected(new Set())
+                setBulkGroup('')
+                await fetchBoard()
+              } finally { setBulkBusy(false) }
+            }}>Apply</button>
+          </span>
           <button className='btn-ghost' disabled={bulkBusy} onClick={bulkDeactivate}>Deactivate</button>
         </div>
       )}
@@ -326,7 +372,8 @@ export default function MembersView() {
                 </th>
                 <th>Name</th>
                 <th>Phone</th>
-                <th>Reg ID</th>
+                <th>Group</th>
+                <th>Info</th>
                 <th>Tasks</th>
                 <th style={{ width: 120 }}></th>
               </tr>
@@ -339,7 +386,19 @@ export default function MembersView() {
                   </td>
                   <td>{m.name}</td>
                   <td className='td-email'>+{m.phone}</td>
-                  <td>{m.registrationId || '—'}</td>
+                  <td>
+                    {m.group ? (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
+                        <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: m.group.color || '#60a5fa' }} />
+                        {m.group.name}
+                      </span>
+                    ) : (
+                      <span style={{ color: 'var(--muted)', fontSize: 12 }}>—</span>
+                    )}
+                  </td>
+                  <td style={{ fontSize: 12, color: 'var(--muted)', maxWidth: 180 }}>
+                    {[m.companyName, m.location, m.email].filter(Boolean).join(' · ') || '—'}
+                  </td>
                   <td>
                     {m.tags.length === 0 ? (
                       <span style={{ color: 'var(--muted)', fontSize: 12 }}>no tasks</span>
@@ -380,6 +439,33 @@ export default function MembersView() {
               <input value={memberModal.form.registrationId} onChange={(e) => setMemberModal((s) => ({ ...s, form: { ...s.form, registrationId: e.target.value } }))} />
             </div>
             <div className='control-group'>
+              <label>Email</label>
+              <input type='email' value={memberModal.form.email} onChange={(e) => setMemberModal((s) => ({ ...s, form: { ...s.form, email: e.target.value } }))} placeholder='contact@example.com' />
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <div className='control-group' style={{ flex: 1, minWidth: 140 }}>
+                <label>Company name</label>
+                <input value={memberModal.form.companyName} onChange={(e) => setMemberModal((s) => ({ ...s, form: { ...s.form, companyName: e.target.value } }))} />
+              </div>
+              <div className='control-group' style={{ flex: 1, minWidth: 140 }}>
+                <label>Location</label>
+                <input value={memberModal.form.location} onChange={(e) => setMemberModal((s) => ({ ...s, form: { ...s.form, location: e.target.value } }))} placeholder='City, Country' />
+              </div>
+            </div>
+            <div className='control-group'>
+              <label>Website</label>
+              <input value={memberModal.form.website} onChange={(e) => setMemberModal((s) => ({ ...s, form: { ...s.form, website: e.target.value } }))} placeholder='https://example.com' />
+            </div>
+            <div className='control-group'>
+              <label>Group</label>
+              <select value={memberModal.form.groupId} onChange={(e) => setMemberModal((s) => ({ ...s, form: { ...s.form, groupId: e.target.value } }))}>
+                <option value=''>No group</option>
+                {groups.map((g) => (
+                  <option key={g._id} value={g._id}>{g.name}</option>
+                ))}
+              </select>
+            </div>
+            <div className='control-group'>
               <label>Notes</label>
               <textarea rows={2} value={memberModal.form.notes} onChange={(e) => setMemberModal((s) => ({ ...s, form: { ...s.form, notes: e.target.value } }))} />
             </div>
@@ -397,12 +483,12 @@ export default function MembersView() {
             <button className='modal-close btn-ghost' onClick={() => setImportOpen(false)}>✕ Close</button>
             <h3 style={{ marginTop: 0 }}>Import members from CSV</h3>
             <p style={{ color: 'var(--muted)', fontSize: 13 }}>
-              Columns: <code>name, phone, registration_id</code>. Duplicate phones are reported, not imported.
+              Columns: <code>name, phone, registration_id, email, company_name, location, website</code>. Only name + phone are required. Duplicate phones are reported, not imported.
             </p>
             <input type='file' accept='.csv,text/csv' onChange={onFile} style={{ marginBottom: 8 }} />
             <textarea
               rows={6}
-              placeholder='name,phone,registration_id&#10;Ahmed,03001234567,REG-001'
+              placeholder='name,phone,registration_id,email,company_name,location,website&#10;Ahmed,03001234567,REG-001,ahmed@co.com,ACME Corp,Karachi,https://acme.com'
               value={importText}
               onChange={(e) => setImportText(e.target.value)}
               style={{ width: '100%' }}
