@@ -379,6 +379,40 @@ router.get('/board', async (req, res) => {
   }
 })
 
+router.get('/board/export.csv', async (req, res) => {
+  if (!dbReady()) return needDb(res)
+  try {
+    const board = await followupService.getBoard({
+      taskId: req.query.task || null,
+      status: req.query.status || null,
+      q: req.query.q || null,
+      groupId: req.query.group || null,
+    })
+    const tasks = board.tasks || []
+    const escCsv = (v) => {
+      const s = String(v == null ? '' : v)
+      return /[,"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s
+    }
+    const header = ['Name', 'Phone', 'Group', 'Email', 'Company', 'Location', 'Website', ...tasks.map((t) => t.title)]
+    const rows = board.members.map((m) => {
+      const tagMap = {}
+      for (const t of m.tags || []) tagMap[t.taskId] = t.status
+      return [
+        m.name, '+' + m.phone,
+        m.group ? m.group.name : '',
+        m.email || '', m.companyName || '', m.location || '', m.website || '',
+        ...tasks.map((t) => tagMap[t._id] || 'pending'),
+      ]
+    })
+    const csv = [header, ...rows].map((r) => r.map(escCsv).join(',')).join('\r\n')
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+    res.setHeader('Content-Disposition', 'attachment; filename="followup-members.csv"')
+    res.send(csv)
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message })
+  }
+})
+
 // ── Assignments (mark done / undo / skip / bulk) ────────────────────────────
 
 const assignmentAction = (fn, verb) => async (req, res) => {
