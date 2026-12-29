@@ -305,14 +305,23 @@ export default function MembersView() {
           )}
         </form>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-          <button className='btn-ghost' onClick={() => {
-            const params = new URLSearchParams()
-            if (filters.task) params.set('task', filters.task)
-            if (filters.status) params.set('status', filters.status)
-            if (filters.q) params.set('q', filters.q)
-            if (filters.group) params.set('group', filters.group)
-            const qs = params.toString()
-            window.open(`${API}/followups/board/export.csv${qs ? '?' + qs : ''}`, '_blank')
+          <button className='btn-ghost' onClick={async () => {
+            const params = {}
+            if (filters.task) params.task = filters.task
+            if (filters.status) params.status = filters.status
+            if (filters.q) params.q = filters.q
+            if (filters.group) params.group = filters.group
+            try {
+              const res = await axios.get(`${API}/followups/board/export.csv`, { params, responseType: 'blob' })
+              const url = URL.createObjectURL(res.data)
+              const a = document.createElement('a')
+              a.href = url
+              a.download = 'followup-members.csv'
+              a.click()
+              URL.revokeObjectURL(url)
+            } catch (e) {
+              window.alert('Download failed: ' + (e.response?.data?.error || 'error'))
+            }
           }}>⬇ Download CSV</button>
           <button className='btn-ghost' onClick={() => setImportOpen(true)}>Import CSV</button>
           <button className='btn-start' onClick={openAdd}>+ Add member</button>
